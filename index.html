@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <title>벡터 대시: 최종 난이도 수정</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #1a1a2e; font-family: 'Arial', sans-serif; color: white; }
+        #gameCanvas { display: none; margin: 0 auto; background: linear-gradient(to bottom, #16213e, #0f3460); }
+        #lobby { text-align: center; padding-top: 50px; height: 100vh; background: radial-gradient(circle, #1b1b2f, #16213e); }
+        .skin-container { display: flex; justify-content: center; gap: 20px; margin-top: 30px; }
+        .skin-card { background: #0f3460; padding: 20px; border-radius: 15px; border: 3px solid transparent; cursor: pointer; transition: 0.3s; width: 140px; }
+        .skin-card.selected { border-color: #4ecca3; background: #1a1a2e; }
+        .btn { background: #e94560; color: white; border: none; padding: 15px 50px; font-size: 24px; border-radius: 10px; cursor: pointer; margin-top: 40px; box-shadow: 0 5px #950740; }
+        .ui { position: absolute; top: 20px; width: 100%; text-align: center; font-size: 26px; font-weight: bold; pointer-events: none; display: none; text-shadow: 2px 2px #000; }
+    </style>
+</head>
+<body>
+    <div id="lobby">
+        <h1 style="font-size: 3.5rem;">🚀 VECTOR DASH</h1>
+        <p style="font-size: 1.5rem;">보유 코인: <span id="myCoins" style="color:#f1c40f">0</span> 💰</p>
+        <div class="skin-container">
+            <div class="skin-card selected" onclick="selectSkin(0)" id="skin0"><h2>🦸</h2><p>기본</p></div>
+            <div class="skin-card" onclick="selectSkin(1)" id="skin1"><h2>🥷</h2><p id="price1">50 💰</p></div>
+            <div class="skin-card" onclick="selectSkin(2)" id="skin2"><h2>🤖</h2><p id="price2">100 💰</p></div>
+        </div>
+        <button class="btn" onclick="startGame()">MISSION START</button>
+    </div>
+
+    <div class="ui" id="gameUI">
+        SCORE: <span id="score" style="color:#4ecca3">0</span> | COIN: <span id="coinCount" style="color:#f1c40f">0</span> 💰
+        <div id="statusText" style="font-size:18px; color:#fff; margin-top:10px;"></div>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        canvas.width = 1200; canvas.height = 600;
+
+        let coins = parseInt(localStorage.getItem('vd_coins')) || 0;
+        let ownedSkins = JSON.parse(localStorage.getItem('vd_skins')) || [true, false, false];
+        let currentSkin = "🦸";
+        const skinIcons = ["🦸", "🥷", "🤖"];
+        const skinPrices = [0, 50, 100];
+
+        function selectSkin(idx) {
+            if (!ownedSkins[idx]) {
+                if (coins >= skinPrices[idx]) {
+                    coins -= skinPrices[idx]; ownedSkins[idx] = true;
+                    saveData(); updateLobby();
+                } else { alert("코인이 부족합니다!"); return; }
+            }
+            currentSkin = skinIcons[idx];
+            document.querySelectorAll('.skin-card').forEach(c => c.classList.remove('selected'));
+            document.getElementById('skin' + idx).classList.add('selected');
+        }
+
+        function updateLobby() {
+            document.getElementById('myCoins').innerText = coins;
+            for(let i=1; i<=2; i++) if(ownedSkins[i]) document.getElementById('price' + i).innerText = "OWNED";
+        }
+        updateLobby();
+
+        function saveData() {
+            localStorage.setItem('vd_coins', coins);
+            localStorage.setItem('vd_skins', JSON.stringify(ownedSkins));
+        }
+
+        let score, sessionCoins, gameSpeed, isGameOver, frames, shieldTimer, obstacles = [], items = [];
+        const hero = {
+            x: 150, y: 450, dy: 0, gravity: 0.8, jumpCount: 0, maxJumps: 2, isInvincible: false,
+            draw() {
+                ctx.font = "60px Arial";
+                if (this.isInvincible) {
+                    ctx.beginPath(); ctx.arc(this.x + 30, this.y + 30, 65, 0, Math.PI*2);
+                    ctx.strokeStyle = "#00ffff"; ctx.lineWidth = 3; ctx.stroke();
+                }
+                ctx.fillText(currentSkin, this.x, this.y + 50);
+            }
+        };
+
+        function startGame() {
+            document.getElementById('lobby').style.display = 'none';
+            document.getElementById('gameCanvas').style.display = 'block';
+            document.getElementById('gameUI').style.display = 'block';
+            score = 0; sessionCoins = 0; gameSpeed = 9; isGameOver = false; frames = 0;
+            shieldTimer = 0; obstacles = []; items = [];
+            hero.y = 450; hero.dy = 0; animate();
+        }
+
+        function animate() {
+            if (isGameOver) return;
+            frames++;
+            requestAnimationFrame(animate);
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            
+            if (shieldTimer > 0) { shieldTimer--; hero.isInvincible = true; } else { hero.isInvincible = false; }
+
+            hero.dy += hero.gravity; hero.y += hero.dy;
+            if (hero.y > 450) { hero.y = 450; hero.dy = 0; hero.jumpCount = 0; if(hero.maxJumps === 3) hero.maxJumps = 2; }
+            hero.draw();
+
+            // --- 장애물 생성 (높이 대폭 상향) ---
+            if (frames % 80 === 0) {
+                let rand = Math.random();
+                let type, h, yPos;
+                
+                if (rand < 0.4) { // 1단
+                    type = 1; h = 75; yPos = 450;
+                } else if (rand < 0.75) { // 2단
+                    type = 2; h = 160; yPos = 450 - 90;
+                } else { // 3단 (절대 장벽)
+                    type = 3; h = 380; yPos = 450 - 320; // 380px 높이: 2단 점프로는 절대 불가
+                    items.push({ x: canvas.width - 380, y: 220, type: '🚀' }); 
+                }
+                obstacles.push({ x: canvas.width, y: yPos, w: 75, h: h, level: type });
+            }
+
+            if (frames % 150 === 0) items.push({ x: canvas.width, y: 250 + Math.random()*150, type: '💰' });
+            if (frames % 850 === 0) items.push({ x: canvas.width, y: 400, type: '🛡️' });
+
+            items.forEach((it, i) => {
+                it.x -= gameSpeed;
+                ctx.font = "45px Arial"; ctx.fillText(it.type, it.x, it.y);
+                if (Math.hypot(hero.x - it.x, hero.y - it.y + 30) < 60) {
+                    if (it.type === '💰') sessionCoins++;
+                    else if (it.type === '🚀') hero.maxJumps = 3;
+                    else if (it.type === '🛡️') shieldTimer = 600;
+                    items.splice(i, 1);
+                }
+            });
+
+            obstacles.forEach((ob, i) => {
+                ob.x -= gameSpeed;
+                ctx.font = "65px Arial";
+                // 비주얼적으로 3단이 확실히 높아 보이게 겹쳐서 출력
+                if (ob.level === 1) ctx.fillText("👾", ob.x, 500);
+                else if (ob.level === 2) { 
+                    ctx.fillText("👹", ob.x, 500); ctx.fillText("👹", ob.x, 420); 
+                }
+                else if (ob.level === 3) { 
+                    ctx.fillText("👹", ob.x, 500); ctx.fillText("👹", ob.x, 420); 
+                    ctx.fillText("👹", ob.x, 340); ctx.fillText("👹", ob.x, 260); // 4개를 쌓아 시각적 위압감 부여
+                }
+
+                // 히트박스 판정 (장애물의 실제 높이 h를 정확히 반영)
+                // 히어로는 y(발 위치)에서 위로 50px 범위
+                // 장애물은 yPos(머리 위치)에서 아래로 h만큼 범위
+                const hBox = { x: hero.x + 15, y: hero.y + 5, w: 30, h: 45 };
+                if (hBox.x < ob.x + ob.w && hBox.x + hBox.w > ob.x && hBox.y < ob.y + ob.h && hBox.y + hBox.h > ob.y) {
+                    if (hero.isInvincible) { obstacles.splice(i, 1); score += 5; }
+                    else { isGameOver = true; gameOver(); }
+                }
+                if (ob.x < -100) { obstacles.splice(i, 1); score++; }
+            });
+
+            document.getElementById('score').innerText = score;
+            document.getElementById('coinCount').innerText = sessionCoins;
+            document.getElementById('statusText').innerText = `${hero.maxJumps === 3 ? "🚀 3단 점프!" : "🏃 2단 점프"} | ${hero.isInvincible ? "🛡️ 무적" : ""}`;
+        }
+
+        function gameOver() {
+            coins += sessionCoins; saveData();
+            setTimeout(() => { alert(`GAME OVER!\n3단 장애물은 로켓이 필수입니다!\n코인: ${sessionCoins}`); location.reload(); }, 10);
+        }
+
+        window.addEventListener('keydown', (e) => {
+            if (e.code === 'Space' && hero.jumpCount < hero.maxJumps) {
+                hero.dy = -16; hero.jumpCount++;
+            }
+        });
+    </script>
+</body>
+</html>
